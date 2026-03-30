@@ -1,0 +1,87 @@
+
+services:
+  #   AUTENTICACIÓN
+  auth-db:
+    image: postgres:15-alpine
+    container_name: crediya-auth-db
+    ports:
+      - "5432:5432"  #Puerto en mi PC : Puerto dentro del container
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: crediya_users
+    env_file:
+      - ../authentication-microservice/.env
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+      - ./init-scripts/01-init-auth.sql:/docker-entrypoint-initdb.d/01-init-auth.sql
+    networks:
+      - crediya-network
+
+  auth-service:
+    build:
+      context: ../authentication-microservice
+      dockerfile: Dockerfile
+    container_name: crediya-auth-service
+    ports:
+      - "8080:8080"
+    depends_on:
+      - auth-db
+    environment:
+      SPRING_R2DBC_URL: r2dbc:postgresql://auth-db:5432/crediya_users
+    env_file:
+      - ../authentication-microservice/.env
+    networks:
+      - crediya-network
+
+
+  # SOLICITUDES (LOANS)
+  loan-db:
+    image: postgres:15-alpine
+    container_name: crediya-loan-db
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: crediya_loans
+    env_file:
+      - ../loan-microservice/.env
+    volumes:
+      - loan-db-data:/var/lib/postgresql/data
+      - ./init-scripts/02-init-loans.sql:/docker-entrypoint-initdb.d/02-init-loans.sql
+    networks:
+      - crediya-network
+
+  loan-service:
+    build:
+      context: ../loan-microservice
+      dockerfile: Dockerfile
+    container_name: crediya-loan-service
+    ports:
+      - "8081:8081"
+    depends_on:
+      - loan-db
+      - auth-service     # Aquí le decimos que auth encienda primero
+    environment:
+      SPRING_R2DBC_URL: r2dbc:postgresql://loan-db:5432/crediya_loans
+      SERVICES_USER_SERVICE_URL: http://auth-service:8080/api/v1/users
+    env_file:
+      - ../loan-microservice/.env
+
+    networks:
+      - crediya-network
+
+
+
+# Declaración de los volumenes globales.
+volumes:
+  auth-db-data:
+  loan-db-data:
+
+
+networks:
+  crediya-network:
+    driver: bridge
+
+
